@@ -119,7 +119,9 @@ td .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right
 
 textarea{width:100%;min-height:140px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px;font:12px/1.4 var(--mono)}
 .btns{display:flex;gap:8px;flex-wrap:wrap}
-.manage .row{grid-template-columns:1fr auto}
+.manage .row{grid-template-columns:1fr;gap:8px}
+.manage .wt{display:flex;align-items:center;gap:6px;font-size:.8rem;color:var(--muted);margin-top:6px}
+.manage .wt input{flex:none;width:4.5em;min-width:4.5em;border-bottom:1px solid var(--line);border:1px solid var(--line);border-radius:8px;padding:4px 6px;text-align:right;font-weight:600;color:var(--ink)}
 .manage input{width:100%;min-width:0;border:0;border-bottom:1px dashed var(--line);background:transparent;padding:4px 0;font-weight:500}
 .note{font-size:.84rem;color:var(--muted);margin:0}
 .confirm{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:.86rem}
@@ -186,9 +188,10 @@ const fmtDay = k => { const d = parseKey(k); return `${DOW[d.getDay()]} ${d.getD
 let state;
 let memoryOnly = false;
 // Data versions. v1: yes/no behaviors only. v2: behaviors may have kind "count", entries may carry n (count, default 1).
+// v3: behaviors may carry w = [{from: "YYYY-MM-DD", pts}] (points per done/slip, effective from that day; default 1).
 // To change the stored shape: bump DATA_V, add a step to MIGRATE. Old data is copied aside before migrating.
-const DATA_V = 2;
-const MIGRATE = { 1: s => s /* v2 only adds optional fields */ };
+const DATA_V = 3;
+const MIGRATE = { 1: s => s /* v2 only adds optional fields */, 2: s => s /* v3 only adds optional weights */ };
 let tooNew = false; // data written by a newer app version: never overwrite it
 function migrate(s) {
   if ((s.v || 1) > DATA_V) { tooNew = true; return s; }
@@ -235,6 +238,19 @@ reindex();
 const has = (b, d) => index.has(b + "|" + d);
 const countOf = (b, d) => { const e = index.get(b + "|" + d); return e ? (e.n || 1) : 0; };
 const isCount = b => b.kind === "count";
+// ---------- points (raw score) ----------
+// A weight change applies from the day it's made; earlier days keep the weight they had.
+const ptsOn = (b, d) => { let p = 1; for (const x of b.w || []) if (x.from <= d) p = x.pts; return p; };
+function setWeight(b, pts) {
+  const t = todayKey(); if (ptsOn(b, t) === pts) return false;
+  const w = (b.w || []).filter(x => x.from < t);
+  if (!w.length && t > b.created) w.push({ from: b.created, pts: 1 }); // pin the old weight for history
+  w.push({ from: t, pts }); b.w = w; return true;
+}
+// Raw points for a day: positives earn, slips cost; counts multiply. Archived behaviors still count (history).
+const dayPoints = d => state.behaviors.reduce((sum, b) => sum + (b.polarity === "pos" ? 1 : -1) * ptsOn(b, d) * countOf(b.id, d), 0);
+const loggedDay = d => state.entries.some(e => e.d === d);
+const fmtPts = n => (n > 0 ? "+" : n < 0 ? "−" : "") + Math.abs(Math.round(n * 10) / 10);
 const active = () => state.behaviors.filter(b => !b.archived);
 const byId = id => state.behaviors.find(b => b.id === id);
 
@@ -292,14 +308,15 @@ function renderToday() {
   const strip = b => { let s = ""; for (let i = 13; i >= 0; i--) { const d = addDays(day, -i); s += `<i class="${has(b.id, d) ? "on " : ""}${b.polarity[0]}${i === 0 ? " cur" : ""}" title="${fmtDay(d)}"></i>`; } return s; };
   const rows = (arr, onTxt, offTxt) => arr.length ? arr.map(b => {
     const on = has(b.id, day), st = streaks(b, day);
-    const meta = b.polarity === "pos" ? (st.cur ? `${st.cur}-day streak` : "") : `${st.cur} clean day${st.cur === 1 ? "" : "s"}`;
+    const pw = ptsOn(b, day), wTxt = pw === 1 ? "" : `${b.polarity === "pos" ? "+" : "−"}${pw} pts`;
+    const meta = [wTxt, b.polarity === "pos" ? (st.cur ? `${st.cur}-day streak` : "") : `${st.cur} clean day${st.cur === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
     return `<div class="row"><div style="min-width:0"><div class="name">${esc(b.name)}</div>
       <div class="strip" aria-hidden="true">${strip(b)}</div>${meta ? `<div class="muted" style="font-size:.78rem;margin-top:4px">${meta}</div>` : ""}</div>
       ${isCount(b) ? `<div class="cnt ${b.polarity[0]}" role="group" aria-label="${esc(b.name)} count"><button data-dec="${b.id}" aria-label="One less"${on ? "" : " disabled"}>−</button><output aria-live="polite">${countOf(b.id, day)}</output><button class="inc" data-inc="${b.id}" aria-label="One more">+</button></div>`
         : `<button class="tog ${b.polarity[0]}${on ? " on" : ""}" data-toggle="${b.id}" aria-pressed="${on}">${on ? "✓ " + onTxt : offTxt}</button>`}</div>`;
   }).join("") : `<div class="empty">Nothing here yet. Add one below.</div>`;
   $("#v-today").innerHTML = `
-    <div class="daysum"><span class="chip p">+${posDone} of ${pos.length} done</span><span class="chip ${negDone ? "n" : "x"}">${negDone ? "−" + negDone + " slipped" : "no slips"}</span></div>
+    <div class="daysum"><span class="chip x">⭐ ${fmtPts(dayPoints(day))} pts</span><span class="chip p">+${posDone} of ${pos.length} done</span><span class="chip ${negDone ? "n" : "x"}">${negDone ? "−" + negDone + " slipped" : "no slips"}</span></div>
     <div class="group"><div class="group-head"><h2>Build</h2><span class="label">positive</span></div><div class="rows">${rows(pos, "Done", "Did it")}</div></div>
     <div class="group"><div class="group-head"><h2>Avoid</h2><span class="label">negative</span></div><div class="rows">${rows(neg, "Slipped", "Slipped?")}</div></div>
     <div class="group"><h3>Add a behavior</h3>
@@ -312,6 +329,29 @@ function renderToday() {
 // ---------- Insights view ----------
 function svgEl(w, h, inner, label) { return `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(label)}">${inner}</svg>`; }
 
+function weekChart(n) {
+  const t = todayKey(), mon = addDays(t, -((parseKey(t).getDay() + 6) % 7)), weeks = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const start = addDays(mon, -7 * i), ds = Array.from({ length: 7 }, (_, j) => addDays(start, j)).filter(d => d <= t);
+    const lg = ds.filter(loggedDay), tot = lg.reduce((a, d) => a + dayPoints(d), 0);
+    weeks.push({ start, tot, avg: lg.length ? tot / lg.length : null, lg: lg.length });
+  }
+  const W = 360, H = 170, L = 30, R = 4, T = 10, B = 22;
+  const hi = Math.max(1, ...weeks.map(w => w.tot)), lo = Math.min(0, ...weeks.map(w => w.tot));
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B), bw = (W - L - R) / n;
+  let g = `<line x1="${L}" x2="${W - R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line)"/>`;
+  g += `<text x="${L - 6}" y="${y(hi) + 4}" text-anchor="end" font-size="10" fill="var(--muted)" font-family="var(--mono)">${Math.round(hi)}</text>`;
+  g += `<text x="${L - 6}" y="${y(0) + 4}" text-anchor="end" font-size="10" fill="var(--muted)" font-family="var(--mono)">0</text>`;
+  if (lo < 0) g += `<text x="${L - 6}" y="${y(lo) + 4}" text-anchor="end" font-size="10" fill="var(--muted)" font-family="var(--mono)">${Math.round(lo)}</text>`;
+  weeks.forEach((w, i) => {
+    const x = L + i * bw + bw * .15, bwid = bw * .7, top = Math.min(y(w.tot), y(0)), h = Math.abs(y(w.tot) - y(0));
+    const tip = `Week of ${fmtDay(w.start)}: ${fmtPts(w.tot)} pts${w.lg ? `, ${fmtPts(w.avg)} per logged day (${w.lg} logged)` : ", nothing logged"}`;
+    g += `<rect x="${x}" y="${top}" width="${bwid}" height="${Math.max(h, w.lg ? 1 : 0)}" rx="3" fill="${w.tot >= 0 ? "var(--pos)" : "var(--neg)"}" opacity="${w.lg ? 1 : .25}"><title>${tip}</title></rect>`;
+    if (w.avg !== null) g += `<circle cx="${x + bwid / 2}" cy="${y(w.avg)}" r="3" fill="var(--ink)"><title>${tip}</title></circle>`;
+    if (i % 3 === (n - 1) % 3) { const d = parseKey(w.start); g += `<text x="${x + bwid / 2}" y="${H - 6}" text-anchor="middle" font-size="10" fill="var(--muted)" font-family="var(--mono)">${d.getDate()} ${MON[d.getMonth()]}</text>`; }
+  });
+  return svgEl(W, H, g, "Total raw points per week for the last 12 weeks");
+}
 function netChart(days) {
   const pos = active().filter(b => b.polarity === "pos"), neg = active().filter(b => b.polarity === "neg");
   const W = 360, H = 170, L = 26, R = 4, T = 10, B = 22;
@@ -376,6 +416,7 @@ function renderInsights() {
     const slips = neg.filter(b => has(b.id, d)).length; if (!slips) cleanDays++;
     net += pos.filter(b => has(b.id, d)).length - slips;
   });
+  const logged = days.filter(loggedDay), ptsSum = logged.reduce((a, d) => a + dayPoints(d), 0); // averages skip days with nothing logged
   if (!focusB || !byId(focusB) || byId(focusB).archived) focusB = list[0].id;
   const fb = byId(focusB);
   const rowsHtml = list.map(b => {
@@ -397,8 +438,11 @@ function renderInsights() {
     <div class="tiles">
       <div class="tile"><span class="label">Positive</span><span class="v p num">${pTot ? Math.round(pHit / pTot * 100) : 0}%</span><span class="s">${pHit} of ${pTot} done</span></div>
       <div class="tile"><span class="label">Clean days</span><span class="v n num">${cleanDays}</span><span class="s">of ${range} with no slips</span></div>
-      <div class="tile"><span class="label">Net / day</span><span class="v num">${(net / range >= 0 ? "+" : "") + (net / range).toFixed(1)}</span><span class="s">positives − slips</span></div>
+      <div class="tile"><span class="label">Points / day</span><span class="v num">${logged.length ? fmtPts(ptsSum / logged.length) : "–"}</span><span class="s">${fmtPts(ptsSum)} pts over ${logged.length} logged day${logged.length === 1 ? "" : "s"}</span></div>
     </div>
+    <div class="card"><div class="card-head"><h3>Points by week</h3><span class="label">last 12 weeks</span></div>
+      <div class="chart">${weekChart(12)}</div>
+      <p class="note">Total raw points each week (Mon–Sun). The dot is the average per logged day, so blank days never drag it down.</p></div>
     <div class="card"><div class="card-head"><h3>Daily balance</h3><div class="legend"><span style="--c:var(--pos)">done</span><span style="--c:var(--neg)">slipped</span></div></div>
       <div class="chart">${netChart(days)}</div></div>
     <div class="card"><div class="card-head"><h3>Every behavior</h3><span class="label">vs previous ${range}d</span></div>
@@ -444,7 +488,7 @@ function importText(text) {
   if (text[0] === "{") {
     const j = JSON.parse(text); if ((j.version || 1) > DATA_V) throw new Error("This backup is from a newer version of the app. Reload the app to update, then try again."); if (!Array.isArray(j.behaviors) || !Array.isArray(j.entries)) throw new Error("This JSON isn't a Tally Ledger backup: it needs behaviors and entries lists.");
     const map = {};
-    for (const b of j.behaviors) { const m = findOrMake(String(b.name), b.polarity === "neg" ? "neg" : "pos", b.id); if (b.archived) m.archived = true; if (b.kind === "count") m.kind = "count"; map[b.id] = m; }
+    for (const b of j.behaviors) { const m = findOrMake(String(b.name), b.polarity === "neg" ? "neg" : "pos", b.id); if (b.archived) m.archived = true; if (b.kind === "count") m.kind = "count"; if (Array.isArray(b.w) && !m.w) m.w = b.w.filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.from) && x.pts >= 0); map[b.id] = m; }
     for (const e of j.entries) if (map[e.b]) add(map[e.b], e.d, e.t, Number(e.n) || 1);
   } else {
     const rows = parseCSV(text), head = rows.shift().map(h => h.trim().toLowerCase());
@@ -564,11 +608,12 @@ function renderData() {
     <div class="card manage"><h2>Behaviors</h2>
       <div class="rows">${all.map(b => `<div class="row"><div style="min-width:0">
           <input value="${esc(b.name)}" data-rename="${b.id}" aria-label="Name">
-          <div class="muted" style="font-size:.78rem;margin-top:4px">${b.polarity === "pos" ? "Positive" : "Negative"} · ${isCount(b) ? "Count" : "Yes/No"} · ${state.entries.filter(e => e.b === b.id).length} entries${b.archived ? " · archived" : ""}</div></div>
+          <div class="muted" style="font-size:.78rem;margin-top:4px">${b.polarity === "pos" ? "Positive" : "Negative"} · ${isCount(b) ? "Count" : "Yes/No"} · ${state.entries.filter(e => e.b === b.id).length} entries${b.archived ? " · archived" : ""}</div>
+          <label class="wt">Weight <input type="number" inputmode="numeric" min="0" max="100" step="1" value="${ptsOn(b, todayKey())}" data-weight="${b.id}" aria-label="Points for ${esc(b.name)}"> pts${isCount(b) ? " each" : ""}</label></div>
           <div class="btns">${pendingConfirm === "del:" + b.id
             ? `<button class="btn sm danger" data-del-yes="${b.id}">Delete with entries</button><button class="btn sm" data-cancel>Keep</button>`
             : `<button class="btn sm" data-flip="${b.id}" title="Switch positive/negative">${b.polarity === "pos" ? "+" : "−"}</button><button class="btn sm" data-kindflip="${b.id}" title="Switch Yes/No or Count">${isCount(b) ? "#" : "✓"}</button><button class="btn sm" data-arch="${b.id}">${b.archived ? "Restore" : "Archive"}</button><button class="btn sm danger" data-del="${b.id}" aria-label="Delete">✕</button>`}</div></div>`).join("") || `<div class="empty">No behaviors yet.</div>`}</div>
-      <p class="note">Archiving hides a behavior from the Log and charts but keeps its history.</p></div>
+      <p class="note">Archiving hides a behavior from the Log and charts but keeps its history. Weight = points a behavior earns when done (or costs when you slip). A new weight counts from today on; past days keep their old points.</p></div>
     <div class="card"><h2>Erase everything</h2>
       ${pendingConfirm === "wipe" ? `<div class="confirm">Delete all ${state.entries.length} entries and ${all.length} behaviors from this device? <button class="btn sm danger" id="wipeYes">Erase</button><button class="btn sm" data-cancel>Cancel</button></div>`
         : `<p class="note">Export a backup first. This can't be undone.</p><div><button class="btn danger" id="wipe">Erase all data</button></div>`}</div>`;
@@ -631,6 +676,7 @@ document.addEventListener("change", ev => {
   const el = ev.target;
   if (el.id === "dayPick" && el.value) { day = el.value > todayKey() ? todayKey() : el.value; render(); }
   else if (el.id === "focusSel") { focusB = el.value; render(); }
+  else if (el.dataset.weight) { const b = byId(el.dataset.weight), v = Math.round(Number(el.value)); if (!(v >= 0 && v <= 100)) { el.value = ptsOn(b, todayKey()); toast("Weight must be 0–100"); return; } if (setWeight(b, v)) { save(); toast(`${b.name}: ${v} pts from today on`); } }
   else if (el.dataset.rename) { const b = byId(el.dataset.rename), v = el.value.trim(); if (v) { b.name = v; save(); toast("Renamed"); } else el.value = b.name; }
   else if (el.id === "importFile" && el.files[0]) { const r = new FileReader(); r.onload = () => { try { toast(importText(String(r.result))); render(); } catch (e) { toast(e.message); } }; r.readAsText(el.files[0]); }
 });

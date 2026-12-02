@@ -26,28 +26,33 @@ it should stay easy to make multi-user/public later.
 
 ## Data (handle with care: the owner's phone holds real data)
 - localStorage key `tally-ledger-v1` (key name stays; the version lives inside):
-  `{v:2, example, behaviors:[{id,name,polarity,created,archived,kind?}], entries:[{id,b,d,t,n?}]}`
+  `{v:3, example, behaviors:[{id,name,polarity,created,archived,kind?,w?}], entries:[{id,b,d,t,n?}]}`
   (`b` = behavior id, `d` = date, `t` = time). `example:true` marks sample data.
   `kind:"count"` = Count behavior (absent = Yes/No); a count entry holds the day total in `n`
   (absent = 1). One entry per behavior per day.
+  `w` = weight history `[{from:"YYYY-MM-DD", pts}]`: points per done (or per slip for negatives,
+  per count for Count behaviors), effective from `from`; default 1. Changing a weight appends a new
+  entry from today, so past days keep their old points (`ptsOn`, `setWeight`, `dayPoints`).
 - Versioning lives in `DATA_V` + `MIGRATE` in `index.html`. Any change to this shape: bump
   `DATA_V`, add a `MIGRATE` step. Old data is copied to `tally-ledger-v1-before-vN` first; data
   from a newer version is never overwritten (app shows "not saving"); imports of newer backups are refused.
 - Cloud backups are append-only snapshots; restore merges (adds, never deletes).
 
-## Current state (2026-12-01)
+## Current state (2026-12-02)
 - Live and in daily use on one phone. Cloud backup working (manual + hourly auto).
 - Restore on a fresh device replaces sample data; empty devices never auto-back-up.
 - Count behaviors (− / + buttons, day totals) shipped with data v2. Behaviors can switch
   Yes/No <-> Count in the Data tab without losing counts.
+- Weights + raw points (data v3): weight per behavior in the Data tab, day points on the Log,
+  Points/day tile and Points-by-week chart in Insights. Averages skip days with nothing logged.
 
 ## Next 3 steps
 1. Data safety hardening: keep a rescue copy if stored JSON fails to parse; when signed in
    and storage is empty, offer Restore instead of loading sample data.
 2. About page showing app version and contact info.
-3. Weighted daily success score (raw points): per behavior "points if done" / "points if not
-   done", effective-dated weights (history never changes). Nothing is ever assumed: penalties
-   only from an explicit "didn't do"; averages count only days with at least one entry.
+3. "Points if not done" for keystone behaviors via an explicit "didn't do" tap (never assumed),
+   then an Insights redesign (owner finds current stats not very helpful). Later: Chief of Staff
+   suite (new repo, this one kept for history).
 
 ## Rules for whoever works here
 - Never commit secrets (Supabase `service_role` key, passwords). The repo is public:
