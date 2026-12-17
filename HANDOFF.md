@@ -30,8 +30,9 @@ it should stay easy to make multi-user/public later.
   (`b` = behavior id, `d` = date, `t` = time). `example:true` marks sample data.
   `kind:"count"` = Count behavior (absent = Yes/No); a count entry holds the day total in `n`
   (absent = 1). One entry per behavior per day.
-  `w` = weight history `[{from:"YYYY-MM-DD", pts}]`: points per done (or per slip for negatives,
-  per count for Count behaviors), effective from `from`; default 1. Changing a weight appends a new
+  `w` = points history `[{from:"YYYY-MM-DD", pts}]` (field and function names say "weight" for
+  history reasons; on screen it is always "Points"): points per done (or per slip for negatives,
+  per count for Count behaviors), effective from `from`; default 1. Changing points appends a new
   entry from today, so past days keep their old points (`ptsOn`, `setWeight`, `dayPoints`).
 - Versioning lives in `DATA_V` + `MIGRATE` in `index.html`. Any change to this shape: bump
   `DATA_V`, add a `MIGRATE` step. Old data is copied to `tally-ledger-v1-before-vN` first; data
@@ -43,8 +44,10 @@ it should stay easy to make multi-user/public later.
 - Restore on a fresh device replaces sample data; empty devices never auto-back-up.
 - Count behaviors (− / + buttons, day totals) shipped with data v2. Behaviors can switch
   Yes/No <-> Count in the Data tab without losing counts.
-- Weights + raw points (data v3): weight per behavior in the Data tab, day points on the Log,
+- Points per behavior (data v3): set in the Data tab, day points on the Log,
   Points/day tile and Points-by-week chart in Insights. Averages skip days with nothing logged.
+  Words: "Points" = per-behavior value and day score; "Weight" is reserved for a future
+  percentage view (see GLOSSARY.md in hourback/chief-of-staff).
 
 ## Next 3 steps
 1. Data safety hardening: keep a rescue copy if stored JSON fails to parse; when signed in
