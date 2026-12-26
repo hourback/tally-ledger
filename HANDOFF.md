@@ -1,5 +1,6 @@
 # HANDOFF: Tally Ledger
 
+For a plain-language tour of how the app is built, read `ARCHITECTURE.md`.
 Read this first if you are an AI assistant (or a person) picking up this repo cold.
 Keep it current: every PR that changes behavior, data shape, or plans updates this file.
 
